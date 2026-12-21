@@ -115,6 +115,13 @@ Pick a model:
 | OpenRouter           | set `OPENROUTER_API_KEY` and pass `--openrouter`                               |
 | Local, no key        | with nothing set it talks to Ollama at `http://localhost:11434/v1`              |
 
+For `openai-codex`, `/models` fetches the live catalog for your ChatGPT account.
+Codex filters models by client version, so Orcacode checks the public
+`@openai/codex` release on npm without credentials and caches the version for
+one hour per process. It also reads `$CODEX_HOME/version.json` (by default
+`~/.codex/version.json`) and uses the newest available version, with a built-in
+minimum if the checks fail or return an older release.
+
 Then ask for something:
 
 ```text

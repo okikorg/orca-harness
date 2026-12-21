@@ -19,11 +19,9 @@ use tokio::sync::Mutex;
 
 pub const CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
 const ORCACODE_USER_AGENT: &str = concat!("orcacode/", env!("CARGO_PKG_VERSION"));
-// Codex uses this protocol-client version for catalog compatibility filtering.
-// It is deliberately independent of Orcacode's package version.
-// Verified against the authenticated catalog: 0.155.1 omits gpt-6.1-sol,
-// while 0.159.2 advertises it for the same account.
-const CODEX_PROTOCOL_VERSION: &str = "0.159.2";
+// Codex requires a client version and hides newer models from older clients.
+// Keep a tested floor for hosts without local Codex version information.
+const MIN_CATALOG_VERSION: (u64, u64, u64) = (0, 179, 0);
 
 /// The shared process client. Codex's user agent rides on each request
 /// instead of the client, because the client is shared with every other
@@ -32,9 +30,10 @@ fn client() -> reqwest::Client {
     crate::http::client()
 }
 
-fn catalog_url(base_url: &str) -> String {
+fn catalog_url(base_url: &str, client_version: Option<(u64, u64, u64)>) -> String {
+    let (major, minor, patch) = client_version.unwrap_or_default().max(MIN_CATALOG_VERSION);
     format!(
-        "{}/models?client_version={CODEX_PROTOCOL_VERSION}",
+        "{}/models?client_version={major}.{minor}.{patch}",
         base_url.trim_end_matches('/')
     )
 }
@@ -87,26 +86,36 @@ impl From<CodexModelInfo> for ModelInfo {
 pub async fn list_models(
     credentials: Arc<dyn CodexCredentialSource>,
 ) -> Result<Vec<ModelInfo>, ModelError> {
+    list_models_with_client_version(credentials, None).await
+}
+
+/// Use a newer Codex release known to the host for catalog compatibility.
+pub async fn list_models_with_client_version(
+    credentials: Arc<dyn CodexCredentialSource>,
+    client_version: Option<(u64, u64, u64)>,
+) -> Result<Vec<ModelInfo>, ModelError> {
+    let url = catalog_url(CODEX_BASE_URL, client_version);
     let credential = credentials.codex_credential().await.map_err(auth_error)?;
     let rejected = credential.bearer.access_token.clone();
     let client = client();
-    let mut response = send_catalog_request(&client, credential).await?;
+    let mut response = send_catalog_request(&client, &url, credential).await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         let renewed = credentials
             .refresh_codex(&rejected)
             .await
             .map_err(auth_error)?;
-        response = send_catalog_request(&client, renewed).await?;
+        response = send_catalog_request(&client, &url, renewed).await?;
     }
     parse_catalog_response(response).await
 }
 
 async fn send_catalog_request(
     client: &reqwest::Client,
+    url: &str,
     credential: CodexCredential,
 ) -> Result<reqwest::Response, ModelError> {
     client
-        .get(catalog_url(CODEX_BASE_URL))
+        .get(url)
         .header(reqwest::header::USER_AGENT, ORCACODE_USER_AGENT)
         .bearer_auth(credential.bearer.access_token)
         .header("chatgpt-account-id", credential.account_id)
@@ -382,10 +391,20 @@ mod catalog_tests {
     use serde_json::json;
 
     #[test]
-    fn catalog_identifies_the_client_version() {
+    fn catalog_uses_a_tested_floor_without_a_current_client() {
+        for version in [None, Some((0, 159, 2)), Some((0, 99, 9))] {
+            assert_eq!(
+                super::catalog_url("https://example.test/codex/", version),
+                "https://example.test/codex/models?client_version=0.179.0"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_follows_newer_client_versions() {
         assert_eq!(
-            super::catalog_url("https://example.test/codex/"),
-            "https://example.test/codex/models?client_version=0.159.2"
+            super::catalog_url("https://example.test/codex", Some((0, 180, 1))),
+            "https://example.test/codex/models?client_version=0.180.1"
         );
     }
 

@@ -1,4 +1,4 @@
-//! Self-update through the same public, checksum-verifying installer used for fresh installs.
+//! Orcacode self-update and public release metadata checks.
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -9,6 +9,9 @@ use tokio::sync::mpsc;
 use crate::msg::UiMsg;
 
 const LATEST_URL: &str = "https://orcapods.ai/dl/orcacode/latest.json";
+
+mod codex;
+pub(crate) use codex::codex_catalog_version;
 
 #[cfg(unix)]
 const PROGRAM: &str = "sh";
@@ -75,11 +78,13 @@ struct Latest {
     version: String,
 }
 
+type Version = (u64, u64, u64);
+
 fn is_newer(latest: &str, current: &str) -> bool {
     version_parts(latest) > version_parts(current)
 }
 
-fn version_parts(version: &str) -> Option<(u64, u64, u64)> {
+fn version_parts(version: &str) -> Option<Version> {
     let core = version.split_once('-').map_or(version, |(core, _)| core);
     let mut parts = core.split('.').map(str::parse::<u64>);
     Some((

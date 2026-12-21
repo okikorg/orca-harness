@@ -5,7 +5,7 @@ mod openai_codex;
 mod store;
 
 use crate::msg::Provider;
-pub use openai_codex::CodexCliCredential;
+pub(crate) use openai_codex::{codex_home, CodexCliCredential};
 
 pub fn status(provider: Provider) -> Result<&'static str, String> {
     match provider {
