@@ -44,8 +44,8 @@ use tokio::sync::mpsc;
 use orca_harness_core::{Context, Limits, Model};
 use orca_harness_extensions::{RetryModel, MEMORY_GUIDANCE};
 use orca_harness_model_providers::openai::OpenAiModel;
-use orca_harness_model_providers::openai_codex::OpenAiCodexModel;
-use orca_harness_model_providers::openrouter::{self as openrouter, OpenRouterModel};
+use orca_harness_model_providers::openai_codex::{self, OpenAiCodexModel};
+use orca_harness_model_providers::openrouter::{self, ModelInfo, OpenRouterModel};
 use orca_harness_tools::Workspace;
 
 use crate::mode::{Mode, ModeHandle};
@@ -329,9 +329,7 @@ impl Endpoint {
         }
     }
 
-    async fn list_models(
-        &self,
-    ) -> Result<Vec<openrouter::ModelInfo>, orca_harness_core::ModelError> {
+    async fn list_models(&self) -> Result<Vec<ModelInfo>, orca_harness_core::ModelError> {
         match self.provider {
             Provider::Anthropic => {
                 orca_harness_model_providers::anthropic::list_models(
@@ -341,9 +339,10 @@ impl Endpoint {
                 .await
             }
             Provider::OpenAiCodex => {
-                orca_harness_model_providers::openai_codex::list_models(Arc::new(
-                    auth::CodexCliCredential::discover(),
-                ))
+                openai_codex::list_models_with_client_version(
+                    Arc::new(auth::CodexCliCredential::discover()),
+                    update::codex_catalog_version().await,
+                )
                 .await
             }
             Provider::Vercel => {

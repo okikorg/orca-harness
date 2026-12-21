@@ -35,7 +35,7 @@ impl CodexCliCredential {
         let path = if owned.as_ref().is_some_and(|path| path.is_file()) {
             owned.expect("checked")
         } else {
-            codex_auth_path()
+            codex_home().unwrap_or_default().join("auth.json")
         };
         Self::new(path, REFRESH_URL.into())
     }
@@ -451,7 +451,7 @@ fn utc_timestamp() -> String {
     )
 }
 
-fn codex_auth_path() -> PathBuf {
+pub(crate) fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -460,8 +460,6 @@ fn codex_auth_path() -> PathBuf {
                 .map(PathBuf::from)
                 .map(|path| path.join(".codex"))
         })
-        .unwrap_or_default()
-        .join("auth.json")
 }
 
 fn orcacode_auth_path() -> Result<PathBuf, CredentialError> {
