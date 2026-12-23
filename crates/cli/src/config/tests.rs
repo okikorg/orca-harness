@@ -512,6 +512,60 @@ mod tests {
         assert_eq!(stored_key("openai").as_deref(), Some("sk-new"));
     }
 
+    #[test]
+    fn custom_provider_section_round_trips_and_feeds_the_provider() {
+        use crate::msg::Provider;
+        TEST_FILE.with(|file| *file.borrow_mut() = None);
+        assert_eq!(stored_custom_provider(), CustomProvider::default());
+        assert_eq!(Provider::Custom.base_url(), "");
+        assert_eq!(Provider::Custom.saved_model(), None);
+
+        // A hand-written section: every field is read, blanks are unset.
+        seed(
+            r#"{"theme":"nord","custom":{"base_url":" https://gw.example/v1 ",
+                "api_key":"sk-in-section","api_key_env":"  ","model":"gw-model"}}"#,
+        );
+        assert_eq!(
+            stored_custom_provider(),
+            CustomProvider {
+                base_url: Some("https://gw.example/v1".into()),
+                api_key: Some("sk-in-section".into()),
+                api_key_env: None,
+                model: Some("gw-model".into()),
+            }
+        );
+        assert_eq!(Provider::Custom.base_url(), "https://gw.example/v1");
+        assert_eq!(
+            Provider::Custom.stored_key().as_deref(),
+            Some("sk-in-section")
+        );
+        assert_eq!(Provider::Custom.saved_model().as_deref(), Some("gw-model"));
+
+        // What the TUI saves wins: the key under api_keys, the last model picked.
+        save_key("custom", "sk-from-tui").unwrap();
+        save_model("custom", "picked-model").unwrap();
+        assert_eq!(
+            Provider::Custom.stored_key().as_deref(),
+            Some("sk-from-tui")
+        );
+        assert_eq!(
+            Provider::Custom.saved_model().as_deref(),
+            Some("picked-model")
+        );
+
+        // Saving the base URL keeps the rest of the section and the file.
+        save_custom_base_url(" http://localhost:4000/v1 ").unwrap();
+        let custom = stored_custom_provider();
+        assert_eq!(custom.base_url.as_deref(), Some("http://localhost:4000/v1"));
+        assert_eq!(custom.model.as_deref(), Some("gw-model"));
+        assert_eq!(custom.api_key.as_deref(), Some("sk-in-section"));
+        assert_eq!(stored_theme().as_deref(), Some("nord"));
+
+        // Other providers never read the custom section.
+        assert_eq!(Provider::OpenAi.stored_key(), None);
+        assert_eq!(Provider::Local.saved_model(), None);
+    }
+
     /// The real on-disk writer must produce owner-only files, and must
     /// tighten a pre-existing looser file when rewriting it.
     #[cfg(unix)]

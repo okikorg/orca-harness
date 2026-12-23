@@ -12,6 +12,7 @@
 //   "api_keys": { "openrouter": "sk-or-...", "openai": "sk-..." },
 //   "models": { "openrouter": "openrouter/auto", "local": "qwen3.5:9b" },
 //   "provider": "openrouter",
+//   "custom": { "base_url": "https://gateway.example/v1", "api_key_env": "GATEWAY_KEY", "model": "my-model" },
 //   "theme": "nord",
 //   "view": "split",
 //   "approvals": { "/abs/workspace/root": ["shell", "write_file"] },
@@ -83,6 +84,46 @@ pub fn stored_model(provider: &str) -> Option<String> {
 
 pub fn save_model(provider: &str, model: &str) -> io::Result<PathBuf> {
     save_str(Some("models"), provider, model)
+}
+
+/// The user's own OpenAI-compatible endpoint, selected as the `custom`
+/// provider. Written by hand in the `custom` section, or by the TUI when
+/// `/provider` asks for the base URL.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustomProvider {
+    pub base_url: Option<String>,
+    /// A key kept in the section itself; `api_keys.custom` (what the TUI
+    /// saves) is read first.
+    pub api_key: Option<String>,
+    /// The environment variable that holds the key, read before any saved key.
+    pub api_key_env: Option<String>,
+    /// The model to start on until one is picked.
+    pub model: Option<String>,
+}
+
+/// The saved `custom` section; blank and non-string values read as unset.
+pub fn stored_custom_provider() -> CustomProvider {
+    let Some(root) = load_root() else {
+        return CustomProvider::default();
+    };
+    let field = |name: &str| {
+        root["custom"][name]
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(String::from)
+    };
+    CustomProvider {
+        base_url: field("base_url"),
+        api_key: field("api_key"),
+        api_key_env: field("api_key_env"),
+        model: field("model"),
+    }
+}
+
+/// Save the custom provider's API root, keeping the section's other fields.
+pub fn save_custom_base_url(base_url: &str) -> io::Result<PathBuf> {
+    save_str(Some("custom"), "base_url", base_url.trim())
 }
 
 /// The provider active when the last session ended.

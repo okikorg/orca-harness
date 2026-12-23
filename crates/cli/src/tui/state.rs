@@ -224,6 +224,8 @@ pub(crate) enum Overlay {
     Processes,
     /// Masked API-key entry for a provider whose key is not in the env.
     ApiKey { provider: Provider, input: String },
+    /// API root entry for the custom provider, asked once and saved.
+    BaseUrl { input: String },
     /// Settings menu: shows the persisted preferences and jumps into
     /// the provider, model, theme, api-key, and approval pickers.
     Settings { picker: ListPicker },

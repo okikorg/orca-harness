@@ -12,8 +12,9 @@ mod main_tests {
     use crate::mode::{Mode, ModeHandle};
     use crate::msg::Provider;
     use crate::plan::PlanArea;
+    use crate::run_args::select_provider;
     use crate::runtime::{context_from, rewind_cut, subagent_extensions};
-    use crate::{parse_run_args, resolve_theme, select_provider, system_prompt, Planning};
+    use crate::{parse_run_args, resolve_theme, system_prompt, Planning};
 
     #[test]
     fn resume_subcommand_reuses_session_options() {

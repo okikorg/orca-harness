@@ -199,7 +199,10 @@ fn list_providers_json_reports_auth_configuration_and_saved_models() {
     assert_eq!(by("openai-codex")["configured"], false);
     assert_eq!(by("local")["configured"], true);
     assert_eq!(by("local")["model"], "saved-local");
-    assert_eq!(doc["providers"].as_array().unwrap().len(), 7);
+    assert_eq!(by("custom")["configured"], false);
+    assert_eq!(by("custom")["auth"], "api_key");
+    assert_eq!(by("custom")["model"], Value::Null);
+    assert_eq!(doc["providers"].as_array().unwrap().len(), 8);
 
     // --provider changes what is active for this invocation only.
     let output = fixture.run(&["--provider", "anthropic", "--list-providers", "--json"]);
@@ -284,6 +287,139 @@ fn headless_runs_on_the_requested_provider_and_reports_its_label() {
         assert_eq!(auth, expected, "{provider} authorization");
     }
     assert_eq!(fixture.config(), before, "config.json must not change");
+}
+
+/// The custom provider: base URL, key and model all come from config.json,
+/// and the request uses the OpenAI chat-completions wire.
+#[test]
+fn custom_provider_uses_the_configured_endpoint_key_and_model() {
+    let fixture = Fixture::new();
+    let (url, seen) = fake_endpoint();
+    let write = |custom: Value| {
+        std::fs::write(
+            fixture.root.join("config/config.json"),
+            json!({"provider": "vercel", "custom": custom}).to_string(),
+        )
+        .unwrap();
+    };
+    let run = ["-p", "hello", "--json", "--no-session"];
+    let with_provider = [&["--provider", "custom"][..], &run[..]].concat();
+
+    // Key in the section, model from the section.
+    write(json!({"base_url": url, "api_key": "sk-custom-in-config", "model": "gw-model"}));
+    let before = fixture.config();
+    let output = fixture.run(&with_provider);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let metadata: Value = serde_json::from_str(stdout(&output).lines().next().unwrap()).unwrap();
+    assert_eq!(metadata["provider"], "custom");
+    assert_eq!(metadata["model"], "gw-model");
+    assert!(!stdout(&output).contains("sk-custom-in-config"));
+    let (auth, model) = last_post(&seen);
+    assert_eq!(auth.as_deref(), Some("bearer sk-custom-in-config"));
+    assert_eq!(model, "gw-model");
+    let head = seen.lock().unwrap().last().unwrap().0.clone();
+    assert!(
+        head.starts_with("post /v1/chat/completions "),
+        "chat-completions wire under the configured base URL: {head}"
+    );
+    assert_eq!(fixture.config(), before, "config.json must not change");
+
+    // The variable named by api_key_env wins over a saved key, then the
+    // fixed ORCA_CUSTOM_API_KEY; --model and --api-key win over everything.
+    write(
+        json!({"base_url": url, "api_key": "sk-saved", "api_key_env": "GATEWAY_KEY",
+                 "model": "gw-model"}),
+    );
+    let env = [
+        ("GATEWAY_KEY", "sk-from-named-env"),
+        ("ORCA_CUSTOM_API_KEY", "sk-from-fixed-env"),
+    ];
+    let output = fixture.run_env(&with_provider, &env);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        last_post(&seen).0.as_deref(),
+        Some("bearer sk-from-named-env")
+    );
+    let output = fixture.run_env(&with_provider, &env[1..]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        last_post(&seen).0.as_deref(),
+        Some("bearer sk-from-fixed-env")
+    );
+    let flags = [
+        &with_provider[..],
+        &["--model", "flag-model", "--api-key", "sk-flag"][..],
+    ]
+    .concat();
+    let output = fixture.run_env(&flags, &env);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let (auth, model) = last_post(&seen);
+    assert_eq!(auth.as_deref(), Some("bearer sk-flag"));
+    assert_eq!(model, "flag-model");
+
+    // Listed as configured, with its model, and its catalog is reachable.
+    let output = fixture.run(&["--list-providers", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    let custom = doc["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["label"] == "custom")
+        .unwrap()
+        .clone();
+    assert_eq!(custom["configured"], true);
+    assert_eq!(custom["model"], "gw-model");
+    assert!(!stdout(&output).contains("sk-saved"));
+    let output = fixture.run(&["--provider", "custom", "--list-models", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let doc: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(doc["provider"], "custom");
+    assert_eq!(doc["models"][0]["id"], "m-one");
+
+    // Saved as the active provider, it needs no flag at all.
+    std::fs::write(
+        fixture.root.join("config/config.json"),
+        json!({"provider": "custom", "api_keys": {"custom": "sk-tui-saved"},
+               "models": {"custom": "picked-model"},
+               "custom": {"base_url": url, "model": "gw-model"}})
+        .to_string(),
+    )
+    .unwrap();
+    let output = fixture.run(&run);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let (auth, model) = last_post(&seen);
+    assert_eq!(auth.as_deref(), Some("bearer sk-tui-saved"));
+    assert_eq!(model, "picked-model");
+}
+
+#[test]
+fn custom_provider_without_a_base_url_or_model_says_what_to_set() {
+    let fixture = Fixture::new();
+    let run = ["--provider", "custom", "-p", "hi", "--json", "--no-session"];
+    let output = fixture.run(&run);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the custom provider has no base URL: set custom.base_url in"),
+        "{}",
+        stderr(&output)
+    );
+    let (url, seen) = fake_endpoint();
+    let with_url = [&run[..], &["--base-url", &url][..]].concat();
+    let output = fixture.run(&with_url);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the custom provider has no model: set custom.model in"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "no request without a model"
+    );
+    // --base-url and --model on the command line are enough for one run.
+    let output = fixture.run(&[&with_url[..], &["--model", "m-one"][..]].concat());
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(last_post(&seen), (None, json!("m-one")));
 }
 
 #[test]

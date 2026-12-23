@@ -6,7 +6,7 @@ use orca_harness_model_providers::openrouter;
 
 use crate::headless_input::{self, ApprovalChannel, PromptSource};
 use crate::msg::Provider;
-use crate::{config, resolve_theme, select_provider, Config, USAGE};
+use crate::{config, resolve_theme, Config, USAGE};
 
 pub(crate) fn parse_run_args(args: Vec<String>) -> Result<Config, String> {
     let env_model = std::env::var("ORCA_MODEL").ok();
@@ -211,10 +211,11 @@ pub(crate) fn parse_run_args(args: Vec<String>) -> Result<Config, String> {
     let firecrawl_key = firecrawl_key.or_else(|| std::env::var("FIRECRAWL_API_KEY").ok());
     let base_url = base_url.unwrap_or_else(|| match provider {
         Provider::OpenRouter => openrouter::OPENROUTER_BASE_URL.into(),
-        Provider::Vercel => Provider::Vercel.base_url().into(),
-        Provider::CheaperInference => Provider::CheaperInference.base_url().into(),
+        Provider::Vercel => Provider::Vercel.base_url(),
+        Provider::CheaperInference => Provider::CheaperInference.base_url(),
         Provider::OpenAiCodex => orca_harness_model_providers::openai_codex::CODEX_BASE_URL.into(),
-        Provider::Anthropic => Provider::Anthropic.base_url().into(),
+        Provider::Anthropic => Provider::Anthropic.base_url(),
+        Provider::Custom => Provider::Custom.base_url(),
         Provider::OpenAi if api_key.is_some() || provider_flag.is_some() => {
             "https://api.openai.com/v1".into()
         }
@@ -224,8 +225,24 @@ pub(crate) fn parse_run_args(args: Vec<String>) -> Result<Config, String> {
     // provider's model, so an explicit --provider ignores it.
     let model = model
         .or(env_model.filter(|_| provider_flag.is_none()))
-        .or_else(|| config::stored_model(provider.label()))
+        .or_else(|| provider.saved_model())
         .unwrap_or_else(|| provider.default_model().into());
+    // The custom provider has no built-in endpoint or model to fall back on.
+    if provider == Provider::Custom && !list_providers {
+        let config = config::config_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "config.json".into());
+        if base_url.trim().is_empty() {
+            return Err(format!(
+                "the custom provider has no base URL: set custom.base_url in {config} or pass --base-url"
+            ));
+        }
+        if model.trim().is_empty() && !list_models {
+            return Err(format!(
+                "the custom provider has no model: set custom.model in {config} or pass --model"
+            ));
+        }
+    }
     let theme = resolve_theme(theme);
 
     let headless = prompt.is_some() || prompt_source.is_some();
@@ -301,4 +318,18 @@ pub(crate) fn parse_run_args(args: Vec<String>) -> Result<Config, String> {
         auto,
         yolo,
     })
+}
+
+pub(crate) fn select_provider(
+    openrouter: bool,
+    explicit_base_url: bool,
+    stored: Option<Provider>,
+) -> Provider {
+    if openrouter {
+        Provider::OpenRouter
+    } else if explicit_base_url {
+        Provider::Local
+    } else {
+        stored.unwrap_or(Provider::OpenAi)
+    }
 }

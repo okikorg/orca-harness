@@ -187,20 +187,6 @@ fn parse_invocation() -> Result<Invocation, String> {
     parse_run_args(args).map(|config| Invocation::Run(Box::new(config)))
 }
 
-fn select_provider(
-    openrouter: bool,
-    explicit_base_url: bool,
-    stored: Option<Provider>,
-) -> Provider {
-    if openrouter {
-        Provider::OpenRouter
-    } else if explicit_base_url {
-        Provider::Local
-    } else {
-        stored.unwrap_or(Provider::OpenAi)
-    }
-}
-
 /// The canonicalized workspace root, used as the key for this
 /// workspace's saved tool approvals. Canonicalizing keeps the key
 /// stable however the directory was spelled on the command line.
@@ -351,7 +337,7 @@ impl Endpoint {
             Provider::CheaperInference => {
                 orca_harness_model_providers::cheaperinference::list_models().await
             }
-            Provider::OpenRouter | Provider::OpenAi | Provider::Local => {
+            Provider::OpenRouter | Provider::OpenAi | Provider::Custom | Provider::Local => {
                 openrouter::list_models(&self.base_url, self.api_key.as_deref()).await
             }
         }
@@ -361,6 +347,13 @@ impl Endpoint {
     /// it. Otherwise use the first catalog entry, whose ordering is the
     /// provider adapter's default-selection policy.
     async fn catalog_model(&self, requested: Option<&str>) -> Result<String, String> {
+        // A custom gateway may publish a partial catalog or none at all, so
+        // the model the user configured for it is taken as given.
+        if self.provider == Provider::Custom {
+            if let Some(requested) = requested.filter(|model| !model.is_empty()) {
+                return Ok(requested.to_string());
+            }
+        }
         let models = self
             .list_models()
             .await
@@ -433,7 +426,11 @@ impl Endpoint {
                 }
                 Arc::new(model)
             }
-            Provider::Vercel | Provider::CheaperInference | Provider::OpenAi | Provider::Local => {
+            Provider::Vercel
+            | Provider::CheaperInference
+            | Provider::OpenAi
+            | Provider::Custom
+            | Provider::Local => {
                 let mut model = OpenAiModel::new(self.model.as_str())
                     .base_url(self.base_url.clone())
                     .user_agent(ORCACODE_USER_AGENT);
@@ -530,7 +527,8 @@ fn spawn_window_probe(
             Provider::OpenAiCodex
             | Provider::OpenRouter
             | Provider::Vercel
-            | Provider::CheaperInference => endpoint
+            | Provider::CheaperInference
+            | Provider::Custom => endpoint
                 .list_models()
                 .await
                 .ok()

@@ -72,7 +72,9 @@ pub(crate) fn provider_lines(picker: &ListPicker, width: usize) -> Vec<Line<'sta
         };
         [
             provider.label().to_string(),
-            provider.base_url().to_string(),
+            Some(provider.base_url())
+                .filter(|url| !url.is_empty())
+                .unwrap_or_else(|| "not set — will ask".into()),
             key_note,
         ]
     });
@@ -512,6 +514,20 @@ pub(crate) fn sessions_picker_lines(
         width,
         SESSIONS_WINDOW,
     )
+}
+
+pub(crate) fn base_url_lines(input: &str) -> Vec<Line<'static>> {
+    let t = theme();
+    let mut tray = Section::tray(
+        "custom base URL, OpenAI-compatible (saved for future sessions) · enter confirm · esc close"
+            .to_string(),
+        t.warn,
+    );
+    tray.push(Line::from(vec![
+        Span::styled("  url: ", t.dim),
+        Span::raw(input.to_string()),
+    ]));
+    tray.lines()
 }
 
 pub(crate) fn api_key_lines(provider: Provider, input: &str) -> Vec<Line<'static>> {

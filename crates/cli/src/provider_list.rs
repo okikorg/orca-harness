@@ -20,17 +20,20 @@ impl ProviderRow {
     /// files only: no network call is made.
     pub fn probe(provider: Provider) -> Self {
         let configured = match provider.auth() {
-            ProviderAuth::ApiKey { .. } => provider.resolve_key().is_some(),
+            ProviderAuth::ApiKey { .. } => {
+                provider.resolve_key().is_some() && !provider.base_url().is_empty()
+            }
             ProviderAuth::OAuth => crate::auth::status(provider).is_ok(),
             ProviderAuth::None => true,
         };
-        let model = crate::config::stored_model(provider.label())
-            .filter(|model| !model.is_empty())
+        let model = provider
+            .saved_model()
             .unwrap_or_else(|| provider.default_model().to_string());
         Self {
             provider,
             configured,
-            model: Some(model),
+            // The custom provider has no default model until one is set.
+            model: Some(model).filter(|model| !model.is_empty()),
         }
     }
 }

@@ -20,14 +20,19 @@ OPTIONS:
   --api-key KEY      API key (provider environment variable, including
                      ANTHROPIC_API_KEY for Anthropic,
                      AI_GATEWAY_API_KEY for Vercel AI Gateway,
-                     CHEAPERINFERENCE_API_KEY for CheaperInference)
+                     CHEAPERINFERENCE_API_KEY for CheaperInference,
+                     ORCA_CUSTOM_API_KEY for the custom provider)
   --firecrawl-key K  Firecrawl key (env FIRECRAWL_API_KEY); enables the
                      web_search tool
   --openrouter       use OpenRouter (openrouter.ai) as the endpoint
   --anthropic        use the native Anthropic Messages API
   --provider LABEL   provider for this run, overriding the saved one:
                      openrouter, vercel, cheaperinference, openai,
-                     openai-codex, anthropic, local (never saved)
+                     openai-codex, anthropic, custom, local (never
+                     saved). custom is your own OpenAI-compatible
+                     endpoint, set in config.json:
+                     \"custom\": {\"base_url\": \"https://host/v1\",
+                     \"api_key_env\": \"MY_KEY\", \"model\": \"my-model\"}
   --list-providers   print the providers, their auth and saved models
                      and exit (--json for one JSON document)
   --list-models      print the endpoint's model catalog and exit
@@ -86,7 +91,9 @@ OPTIONS:
   -v, -V, --version  print the version and exit
 
 In the TUI, /provider selects local, OpenAI API, OpenRouter, Vercel AI Gateway,
-CheaperInference, Anthropic, or the OpenAI Codex ChatGPT-subscription provider.
+CheaperInference, Anthropic, the OpenAI Codex ChatGPT-subscription provider,
+or custom: your own OpenAI-compatible endpoint, whose base URL and API key
+are asked for once and saved.
 Selecting openai-codex starts Orcacode's device login; an existing
 official Codex login is also imported.
 No API key is required. /models [filter] opens the model catalog,

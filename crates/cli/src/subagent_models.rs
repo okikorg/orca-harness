@@ -16,7 +16,7 @@ pub(crate) fn provider_endpoint(endpoint: &Endpoint, provider: Provider) -> Endp
         base_url: if same_provider {
             endpoint.base_url.clone()
         } else {
-            provider.base_url().into()
+            provider.base_url()
         },
         api_key: if same_provider {
             endpoint.api_key.clone()
@@ -176,7 +176,7 @@ mod tests {
                 crate::config::SubagentModelSelection {
                     provider: provider.into(),
                     model: model.into(),
-                    base_url: Provider::from_label(provider).unwrap().base_url().into(),
+                    base_url: Provider::from_label(provider).unwrap().base_url(),
                 },
             )
             .unwrap();
@@ -314,7 +314,7 @@ mod live_assignment_tests {
         assert!(settings.set_model_route(Some("flash".into())));
         let endpoint = Endpoint {
             provider: Provider::Local,
-            base_url: Provider::Local.base_url().into(),
+            base_url: Provider::Local.base_url(),
             api_key: None,
             model: "parent".into(),
             reasoning_effort: None,

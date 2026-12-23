@@ -218,6 +218,7 @@ pub(crate) fn live_region(app: &App, width: usize) -> LiveRegion {
             Overlay::Usage => usage_lines(app, width),
             Overlay::Processes => process_lines(&app.cfg.stats, width),
             Overlay::ApiKey { provider, input } => api_key_lines(*provider, input),
+            Overlay::BaseUrl { input } => base_url_lines(input),
             Overlay::Settings { picker } => settings_lines(app, picker, width),
             Overlay::Subagents { picker } => subagent_settings_lines(app, picker, width),
             Overlay::SubagentValues {

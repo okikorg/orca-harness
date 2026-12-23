@@ -7,6 +7,10 @@ use orca_harness_model_providers::openrouter::ModelInfo;
 use orca_harness_tools::{AskRequest, ProcessNotification};
 use tokio::sync::oneshot;
 
+/// The fixed environment variable for the custom provider's key; the
+/// `custom.api_key_env` config field can name another one.
+pub const CUSTOM_KEY_ENV: &str = "ORCA_CUSTOM_API_KEY";
+
 /// A selectable endpoint preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -16,6 +20,8 @@ pub enum Provider {
     OpenAi,
     OpenAiCodex,
     Anthropic,
+    /// The user's own OpenAI-compatible endpoint from the `custom` config section.
+    Custom,
     Local,
 }
 
@@ -27,13 +33,14 @@ pub enum ProviderAuth {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 7] = [
+    pub const ALL: [Provider; 8] = [
         Provider::OpenRouter,
         Provider::Vercel,
         Provider::CheaperInference,
         Provider::OpenAi,
         Provider::OpenAiCodex,
         Provider::Anthropic,
+        Provider::Custom,
         Provider::Local,
     ];
 
@@ -45,6 +52,7 @@ impl Provider {
             Provider::OpenAi => "openai",
             Provider::OpenAiCodex => "openai-codex",
             Provider::Anthropic => "anthropic",
+            Provider::Custom => "custom",
             Provider::Local => "local",
         }
     }
@@ -59,6 +67,7 @@ impl Provider {
             Provider::OpenAi => "OpenAI API",
             Provider::OpenAiCodex => "OpenAI Codex (ChatGPT subscription)",
             Provider::Anthropic => "Anthropic",
+            Provider::Custom => "Custom (OpenAI-compatible)",
             Provider::Local => "Local (OpenAI-compatible)",
         }
     }
@@ -67,7 +76,18 @@ impl Provider {
         Provider::ALL.into_iter().find(|p| p.label() == label)
     }
 
-    pub fn base_url(self) -> &'static str {
+    /// The API root. Fixed for every provider but `custom`, whose root is the
+    /// saved `custom.base_url` (empty until one is set).
+    pub fn base_url(self) -> String {
+        if self == Provider::Custom {
+            return crate::config::stored_custom_provider()
+                .base_url
+                .unwrap_or_default();
+        }
+        self.fixed_base_url().to_string()
+    }
+
+    fn fixed_base_url(self) -> &'static str {
         match self {
             Provider::OpenRouter => orca_harness_model_providers::openrouter::OPENROUTER_BASE_URL,
             Provider::Vercel => orca_harness_model_providers::vercel::VERCEL_GATEWAY_BASE_URL,
@@ -77,6 +97,7 @@ impl Provider {
             Provider::OpenAi => "https://api.openai.com/v1",
             Provider::OpenAiCodex => orca_harness_model_providers::openai_codex::CODEX_BASE_URL,
             Provider::Anthropic => orca_harness_model_providers::anthropic::ANTHROPIC_BASE_URL,
+            Provider::Custom => "",
             Provider::Local => "http://localhost:11434/v1",
         }
     }
@@ -99,6 +120,9 @@ impl Provider {
             Provider::Anthropic => ProviderAuth::ApiKey {
                 environment: "ANTHROPIC_API_KEY",
             },
+            Provider::Custom => ProviderAuth::ApiKey {
+                environment: CUSTOM_KEY_ENV,
+            },
             Provider::Local => ProviderAuth::None,
         }
     }
@@ -111,17 +135,38 @@ impl Provider {
         }
     }
 
-    /// The key from the environment, ignoring blank values.
+    /// The key from the environment, ignoring blank values. The custom
+    /// provider reads the variable named by `custom.api_key_env` first.
     pub fn env_key(self) -> Option<String> {
-        self.key_env()
-            .and_then(|env| std::env::var(env).ok())
-            .filter(|key| !key.trim().is_empty())
+        let named = (self == Provider::Custom)
+            .then(|| crate::config::stored_custom_provider().api_key_env)
+            .flatten();
+        named
+            .iter()
+            .map(String::as_str)
+            .chain(self.key_env())
+            .filter_map(|env| std::env::var(env).ok())
+            .find(|key| !key.trim().is_empty())
     }
 
     /// The key saved to the config file by a previous session.
     pub fn stored_key(self) -> Option<String> {
         self.key_env()?;
-        crate::config::stored_key(self.label())
+        crate::config::stored_key(self.label()).or_else(|| {
+            (self == Provider::Custom)
+                .then(|| crate::config::stored_custom_provider().api_key)
+                .flatten()
+        })
+    }
+
+    /// The model saved for this provider: the last one picked, otherwise the
+    /// custom provider's configured `custom.model`.
+    pub fn saved_model(self) -> Option<String> {
+        crate::config::stored_model(self.label()).or_else(|| {
+            (self == Provider::Custom)
+                .then(|| crate::config::stored_custom_provider().model)
+                .flatten()
+        })
     }
 
     /// The key a session would use without an explicit override:
@@ -143,6 +188,9 @@ impl Provider {
             Provider::OpenAi => "gpt-4o-mini",
             Provider::OpenAiCodex => "gpt-5.4",
             Provider::Anthropic => "claude-haiku-4-5",
+            // No sensible guess for an arbitrary gateway: `custom.model`,
+            // `--model` or the model picker supplies it.
+            Provider::Custom => "",
             Provider::Local => "qwen3.5:9b",
         }
     }
@@ -156,6 +204,7 @@ impl Provider {
                 | Provider::OpenAi
                 | Provider::OpenAiCodex
                 | Provider::Anthropic
+                | Provider::Custom
         )
     }
 }

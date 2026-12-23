@@ -60,6 +60,9 @@ pub(crate) fn handle_overlay_key(
             PickerEvent::Activated(index) => {
                 let provider = Provider::ALL[index];
                 match provider.auth() {
+                    _ if provider.base_url().is_empty() => After::Push(Overlay::BaseUrl {
+                        input: String::new(),
+                    }),
                     ProviderAuth::ApiKey { .. } if provider.resolve_key().is_none() => {
                         After::Push(Overlay::ApiKey {
                             provider,
@@ -150,6 +153,38 @@ pub(crate) fn handle_overlay_key(
                             api_key: Some(key),
                         },
                         note,
+                    )
+                }
+            }
+            KeyCode::Char(c) => {
+                input.push(c);
+                After::Nothing
+            }
+            KeyCode::Backspace => {
+                input.pop();
+                After::Nothing
+            }
+            _ => After::Nothing,
+        },
+        Overlay::BaseUrl { input } => match key.code {
+            KeyCode::Enter => {
+                let url = input.trim().to_string();
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    After::Note("the base URL must start with http:// or https://".into())
+                } else if let Err(err) = crate::config::save_custom_base_url(&url) {
+                    After::CloseWithNote(format!("base URL not saved: {err}"))
+                } else if Provider::Custom.resolve_key().is_none() {
+                    After::Replace(Overlay::ApiKey {
+                        provider: Provider::Custom,
+                        input: String::new(),
+                    })
+                } else {
+                    After::SendWithNote(
+                        WorkerCmd::SetProvider {
+                            provider: Provider::Custom,
+                            api_key: None,
+                        },
+                        format!("custom base URL saved: {url}"),
                     )
                 }
             }

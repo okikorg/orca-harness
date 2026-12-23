@@ -589,10 +589,10 @@ pub(crate) async fn worker<F>(
                     Ok(()) => {
                         let mut candidate = endpoint.clone();
                         candidate.provider = provider;
-                        candidate.base_url = provider.base_url().into();
+                        candidate.base_url = provider.base_url();
                         candidate.api_key = None;
                         candidate.reasoning_effort = None;
-                        let requested = config::stored_model(provider.label());
+                        let requested = provider.saved_model();
                         candidate.model = match candidate.catalog_model(requested.as_deref()).await
                         {
                             Ok(model) => model,
@@ -645,10 +645,17 @@ pub(crate) async fn worker<F>(
                 login_attempt = login_attempt.wrapping_add(1);
                 let mut candidate = endpoint.clone();
                 candidate.provider = provider;
-                candidate.base_url = provider.base_url().into();
+                candidate.base_url = provider.base_url();
+                if candidate.base_url.is_empty() {
+                    let _ = ui.send(UiMsg::Notice(format!(
+                        "the {} provider has no base URL: set custom.base_url in config.json",
+                        provider.label()
+                    )));
+                    continue;
+                }
                 candidate.api_key = api_key.or_else(|| provider.resolve_key());
                 candidate.reasoning_effort = None;
-                let requested = config::stored_model(provider.label());
+                let requested = provider.saved_model();
                 candidate.model = match candidate.catalog_model(requested.as_deref()).await {
                     Ok(model) => model,
                     Err(error) => {
@@ -660,6 +667,11 @@ pub(crate) async fn worker<F>(
                 };
                 endpoint = candidate;
                 let _ = config::save_provider(provider.label());
+                if provider == crate::Provider::Custom {
+                    // No built-in default exists, so the next session needs
+                    // the model this one settled on.
+                    let _ = config::save_model(provider.label(), &endpoint.model);
+                }
                 (agent, subagent) = rebuild(&mut build, &endpoint, false, &subagent);
                 spawn_window_probe(&endpoint, ui.clone(), context_capacity.clone());
                 let changed = UiMsg::ProviderChanged {

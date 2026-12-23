@@ -82,7 +82,7 @@ Remote MCP tools are named `mcp__<server>__<tool>` and are loaded through the
 `--provider LABEL` picks the provider for one invocation (headless runs,
 `--list-models`, `--list-providers`) and wins over the saved provider. Labels:
 `openrouter`, `vercel`, `cheaperinference`, `openai`, `openai-codex`, `anthropic`,
-`local`. Keys and logins resolve as usual (flag, environment, saved config, OAuth
+`custom`, `local`. Keys and logins resolve as usual (flag, environment, saved config, OAuth
 login); nothing is written to `config.json`. The model is `--model`, otherwise the
 provider's saved model, otherwise its default. `ORCA_MODEL` and `ORCA_BASE_URL` are
 ignored when `--provider` is given, since they usually belong to another provider.
@@ -91,6 +91,45 @@ requests to openrouter, openai, anthropic and local, and generation (not
 `--list-models`) for vercel and cheaperinference; openai-codex always uses its own
 endpoints. An unknown label, or `--provider` combined with `--openrouter`/`--anthropic`
 naming a different provider, exits 1.
+
+#### Custom OpenAI-compatible provider
+
+`custom` is your own endpoint: any gateway or server that speaks the OpenAI
+chat-completions API and is not in the list above. Unlike `local`, its base URL,
+key and model are saved, so it works without flags. Set it up in
+`~/.config/orcacode/config.json`:
+
+```json
+{
+  "custom": {
+    "base_url": "https://gateway.example/v1",
+    "api_key_env": "GATEWAY_API_KEY",
+    "model": "my-model"
+  }
+}
+```
+
+| Field | Meaning |
+| :-- | :-- |
+| `base_url` | API root; requests go to `<base_url>/chat/completions`. Required. |
+| `api_key_env` | Name of the environment variable that holds the key. Optional. |
+| `api_key` | The key itself, when you prefer to keep it in the file (owner-only permissions). Optional. |
+| `model` | Model to start on. Required for headless runs unless `--model` is given. |
+
+The key is the first of: `--api-key`, the `api_key_env` variable,
+`ORCA_CUSTOM_API_KEY`, the key saved by the TUI (`api_keys.custom`), then
+`custom.api_key`. It is sent as `Authorization: Bearer <key>`; with no key, no
+header is sent. The model is the first of: `--model`, the last model picked in
+the TUI, then `custom.model`.
+
+```bash
+orcacode --provider custom -p "hello"      # one run
+orcacode --provider custom --list-models   # the endpoint's GET /models catalog
+```
+
+In the TUI, `/provider` lists `custom`. The first time, it asks for the base URL
+and then the key, saves both, and makes `custom` the active provider for later
+sessions. If the endpoint has no `/models` catalog, set `custom.model`.
 
 `orcacode --list-providers --json` prints one document and makes no network calls:
 
